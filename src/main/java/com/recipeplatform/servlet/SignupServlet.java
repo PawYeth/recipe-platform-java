@@ -5,6 +5,7 @@ import com.recipeplatform.dao.UserDao;
 import com.recipeplatform.dao.UserDaoImpl;
 import com.recipeplatform.util.HtmlUtil;
 import com.recipeplatform.util.PasswordUtil;
+import com.recipeplatform.util.TransactionUtil;
 import java.io.IOException;
 import java.sql.SQLException;
 import javax.servlet.ServletException;
@@ -21,7 +22,7 @@ public class SignupServlet extends BaseServlet {
 
     @Override
     protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws ServletException, IOException {
-        render(req, resp, "Sign Up", form("", "", null));
+        render(req, resp, "Sign Up", form(req, "", "", null));
     }
 
     @Override
@@ -44,21 +45,24 @@ public class SignupServlet extends BaseServlet {
             error = "The two passwords do not match.";
         }
         if (error != null) {
-            render(req, resp, "Sign Up", form(name, email, error));
+            render(req, resp, "Sign Up", form(req, name, email, error));
             return;
         }
 
         try {
             if (userDao.findByEmail(email) != null) {
-                render(req, resp, "Sign Up", form(name, email, "An account with this email already exists."));
+                render(req, resp, "Sign Up", form(req, name, email, "An account with this email already exists."));
                 return;
             }
-            int id = userDao.create(name, email, PasswordUtil.hash(password), "USER");
-            activityDao.log(id, "SIGNUP", "New account created");
+            String passwordHash = PasswordUtil.hash(password);
+            TransactionUtil.run(c -> {
+                int id = userDao.create(c, name, email, passwordHash, "USER");
+                activityDao.log(c, id, "SIGNUP", "New account created");
+            });
             redirect(resp, "/login", "msg", "Account created! You can log in now.");
         } catch (SQLException e) {
             log("Signup failed", e);
-            render(req, resp, "Sign Up", form(name, email, "Something went wrong. Please try again."));
+            render(req, resp, "Sign Up", form(req, name, email, "Something went wrong. Please try again."));
         }
     }
 
@@ -66,7 +70,7 @@ public class SignupServlet extends BaseServlet {
         return s == null ? "" : s.trim();
     }
 
-    private String form(String name, String email, String error) {
+    private String form(HttpServletRequest req, String name, String email, String error) {
         StringBuilder sb = new StringBuilder();
         sb.append("<div class=\"form-card\"><h1>Create your account</h1>");
         sb.append("<p class=\"muted\">Join the community and share your recipes.</p>");
@@ -74,6 +78,7 @@ public class SignupServlet extends BaseServlet {
             sb.append(HtmlUtil.alert("error", error));
         }
         sb.append("<form method=\"post\" action=\"/signup\">");
+        sb.append(HtmlUtil.csrfField(req));
         sb.append("<label for=\"name\">Name</label>");
         sb.append("<input type=\"text\" id=\"name\" name=\"name\" required value=\"").append(HtmlUtil.esc(name)).append("\">");
         sb.append("<label for=\"email\">Email</label>");

@@ -3,6 +3,7 @@ package com.recipeplatform.servlet;
 import com.recipeplatform.dao.ActivityDao;
 import com.recipeplatform.dao.UserDao;
 import com.recipeplatform.dao.UserDaoImpl;
+import com.recipeplatform.filter.CsrfFilter;
 import com.recipeplatform.model.User;
 import com.recipeplatform.util.HtmlUtil;
 import com.recipeplatform.util.PasswordUtil;
@@ -25,7 +26,7 @@ public class LoginServlet extends BaseServlet {
             resp.sendRedirect("/dashboard");
             return;
         }
-        render(req, resp, "Log In", form("", null));
+        render(req, resp, "Log In", form(req, "", null));
     }
 
     @Override
@@ -35,33 +36,41 @@ public class LoginServlet extends BaseServlet {
         String password = req.getParameter("password") == null ? "" : req.getParameter("password");
 
         if (email.isEmpty() || password.isEmpty()) {
-            render(req, resp, "Log In", form(email, "Please enter your email and password."));
+            render(req, resp, "Log In", form(req, email, "Please enter your email and password."));
             return;
         }
 
         try {
             User user = userDao.findByEmail(email);
             if (user == null || !PasswordUtil.verify(password, user.getPasswordHash())) {
-                render(req, resp, "Log In", form(email, "Incorrect email or password."));
+                render(req, resp, "Log In", form(req, email, "Incorrect email or password."));
                 return;
             }
 
-            // Start a fresh session after login (protects against session fixation)
+            if (PasswordUtil.needsRehash(user.getPasswordHash())) {
+                String upgradedHash = PasswordUtil.hash(password);
+                userDao.updatePasswordHash(user.getId(), upgradedHash);
+                user.setPasswordHash(upgradedHash);
+            }
+
+            // Start a fresh session after login (protects against session fixation) and rotate CSRF token
             HttpSession old = req.getSession(false);
             if (old != null) {
                 old.invalidate();
             }
-            req.getSession(true).setAttribute(SESSION_USER, user);
+            HttpSession newSession = req.getSession(true);
+            newSession.setAttribute(SESSION_USER, user);
+            CsrfFilter.rotateToken(newSession);
 
             activityDao.log(user.getId(), "LOGIN", "Logged in");
             resp.sendRedirect("/dashboard");
         } catch (SQLException e) {
             log("Login failed", e);
-            render(req, resp, "Log In", form(email, "Something went wrong. Please try again."));
+            render(req, resp, "Log In", form(req, email, "Something went wrong. Please try again."));
         }
     }
 
-    private String form(String email, String error) {
+    private String form(HttpServletRequest req, String email, String error) {
         StringBuilder sb = new StringBuilder();
         sb.append("<div class=\"form-card\"><h1>Welcome back</h1>");
         sb.append("<p class=\"muted\">Log in to manage your recipes.</p>");
@@ -69,6 +78,7 @@ public class LoginServlet extends BaseServlet {
             sb.append(HtmlUtil.alert("error", error));
         }
         sb.append("<form method=\"post\" action=\"/login\">");
+        sb.append(HtmlUtil.csrfField(req));
         sb.append("<label for=\"email\">Email</label>");
         sb.append("<input type=\"email\" id=\"email\" name=\"email\" required value=\"").append(HtmlUtil.esc(email)).append("\">");
         sb.append("<label for=\"password\">Password</label>");

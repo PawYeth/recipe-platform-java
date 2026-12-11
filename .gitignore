@@ -2,3 +2,5 @@ target/
 *.db
 .idea/
 .vscode/
+uploads/
+

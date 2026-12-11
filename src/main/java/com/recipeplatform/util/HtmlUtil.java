@@ -1,8 +1,10 @@
 package com.recipeplatform.util;
 
+import com.recipeplatform.filter.CsrfFilter;
 import com.recipeplatform.model.Recipe;
 import com.recipeplatform.model.User;
 import java.util.Locale;
+import javax.servlet.http.HttpServletRequest;
 
 /** Small helpers that build the HTML shared by all pages (layout, navbar, cards). */
 public final class HtmlUtil {
@@ -62,7 +64,14 @@ public final class HtmlUtil {
     public static String recipeCard(Recipe r) {
         StringBuilder sb = new StringBuilder();
         sb.append("<a class=\"card\" href=\"/recipe?id=").append(r.getId()).append("\">");
-        sb.append("<div class=\"card-img\">&#127859;</div>");
+        if (UploadUtil.isSafeFilename(r.getPhotoPath())) {
+            sb.append("<div class=\"card-img card-img-photo\">");
+            sb.append("<img src=\"/uploads/").append(esc(r.getPhotoPath()))
+                    .append("\" alt=\"").append(esc(r.getTitle())).append("\" loading=\"lazy\">");
+            sb.append("</div>");
+        } else {
+            sb.append("<div class=\"card-img\">&#127859;</div>");
+        }
         sb.append("<div class=\"card-body\">");
         sb.append("<h3>").append(esc(r.getTitle())).append("</h3>");
         sb.append("<p class=\"muted\">by ").append(esc(r.getAuthorName())).append("</p>");
@@ -72,8 +81,17 @@ public final class HtmlUtil {
         return sb.toString();
     }
 
-    /** Wraps page content in the full HTML document with navbar and footer. */
-    public static String page(String title, User user, String body) {
+    /** Renders a hidden form input containing the current session's CSRF token. */
+    public static String csrfField(HttpServletRequest req) {
+        if (req == null) {
+            return "";
+        }
+        String token = CsrfFilter.getOrCreateToken(req);
+        return "<input type=\"hidden\" name=\"" + CsrfFilter.TOKEN_PARAM + "\" value=\"" + esc(token) + "\">";
+    }
+
+    /** Wraps page content in the full HTML document with navbar (including CSRF-protected logout) and footer. */
+    public static String page(HttpServletRequest req, String title, User user, String body) {
         StringBuilder sb = new StringBuilder(4096);
         sb.append("<!DOCTYPE html><html lang=\"en\"><head>");
         sb.append("<meta charset=\"UTF-8\">");
@@ -89,8 +107,15 @@ public final class HtmlUtil {
         if (user != null) {
             sb.append("<a href=\"/dashboard\">Dashboard</a>");
             sb.append("<a href=\"/recipes/add\">Add Recipe</a>");
+            sb.append("<a href=\"/profile\">Profile</a>");
+            if (user.isAdmin()) {
+                sb.append("<a href=\"/admin\">Admin</a>");
+            }
             sb.append("<span class=\"nav-user\">").append(esc(user.getName())).append("</span>");
-            sb.append("<a class=\"nav-logout\" href=\"/logout\">Log Out</a>");
+            sb.append("<form class=\"nav-logout-form\" method=\"post\" action=\"/logout\">");
+            sb.append(csrfField(req));
+            sb.append("<button class=\"nav-logout\" type=\"submit\">Log Out</button>");
+            sb.append("</form>");
         } else {
             sb.append("<a href=\"/login\">Log In</a>");
             sb.append("<a class=\"btn btn-primary btn-sm\" href=\"/signup\">Sign Up</a>");

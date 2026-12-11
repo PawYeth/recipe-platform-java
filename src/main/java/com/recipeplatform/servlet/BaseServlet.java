@@ -27,7 +27,7 @@ public abstract class BaseServlet extends HttpServlet {
             throws IOException {
         resp.setContentType("text/html;charset=UTF-8");
         resp.setCharacterEncoding("UTF-8");
-        resp.getWriter().write(HtmlUtil.page(title, currentUser(req), alerts(req) + body));
+        resp.getWriter().write(HtmlUtil.page(req, title, currentUser(req), alerts(req) + body));
     }
 
     /** Shows the ?msg= (success) and ?err= (error) text from the address bar, if present. */
@@ -46,7 +46,8 @@ public abstract class BaseServlet extends HttpServlet {
 
     /** Redirects to a page and passes a message along. kind is "msg" or "err". */
     protected void redirect(HttpServletResponse resp, String path, String kind, String text) throws IOException {
-        String url = path + "?" + kind + "=" + URLEncoder.encode(text, StandardCharsets.UTF_8);
+        String sep = path.contains("?") ? "&" : "?";
+        String url = path + sep + kind + "=" + URLEncoder.encode(text, StandardCharsets.UTF_8);
         resp.sendRedirect(url);
     }
 }

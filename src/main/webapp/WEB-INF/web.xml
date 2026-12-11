@@ -11,6 +11,16 @@
     <listener-class>com.recipeplatform.util.DbInitListener</listener-class>
   </listener>
 
+  <!-- Validates CSRF tokens on all POST requests and prepares session tokens for forms -->
+  <filter>
+    <filter-name>CsrfFilter</filter-name>
+    <filter-class>com.recipeplatform.filter.CsrfFilter</filter-class>
+  </filter>
+  <filter-mapping>
+    <filter-name>CsrfFilter</filter-name>
+    <url-pattern>/*</url-pattern>
+  </filter-mapping>
+
   <!-- Only logged-in users may open the dashboard and the add-recipe page -->
   <filter>
     <filter-name>AuthFilter</filter-name>
@@ -23,6 +33,32 @@
   <filter-mapping>
     <filter-name>AuthFilter</filter-name>
     <url-pattern>/recipes/add</url-pattern>
+  </filter-mapping>
+  <filter-mapping>
+    <filter-name>AuthFilter</filter-name>
+    <url-pattern>/recipes/rate</url-pattern>
+  </filter-mapping>
+  <filter-mapping>
+    <filter-name>AuthFilter</filter-name>
+    <url-pattern>/recipes/comment</url-pattern>
+  </filter-mapping>
+  <filter-mapping>
+    <filter-name>AuthFilter</filter-name>
+    <url-pattern>/recipes/comment/delete</url-pattern>
+  </filter-mapping>
+  <filter-mapping>
+    <filter-name>AuthFilter</filter-name>
+    <url-pattern>/profile</url-pattern>
+  </filter-mapping>
+
+  <!-- Only logged-in ADMIN users may access /admin/* -->
+  <filter>
+    <filter-name>AdminFilter</filter-name>
+    <filter-class>com.recipeplatform.filter.AdminFilter</filter-class>
+  </filter>
+  <filter-mapping>
+    <filter-name>AdminFilter</filter-name>
+    <url-pattern>/admin/*</url-pattern>
   </filter-mapping>
 
   <servlet>
@@ -82,10 +118,42 @@
   <servlet>
     <servlet-name>AddRecipeServlet</servlet-name>
     <servlet-class>com.recipeplatform.servlet.AddRecipeServlet</servlet-class>
+    <multipart-config>
+      <file-size-threshold>524288</file-size-threshold>
+      <max-file-size>2097152</max-file-size>
+      <max-request-size>3145728</max-request-size>
+    </multipart-config>
   </servlet>
   <servlet-mapping>
     <servlet-name>AddRecipeServlet</servlet-name>
     <url-pattern>/recipes/add</url-pattern>
+  </servlet-mapping>
+
+  <servlet>
+    <servlet-name>RateRecipeServlet</servlet-name>
+    <servlet-class>com.recipeplatform.servlet.RateRecipeServlet</servlet-class>
+  </servlet>
+  <servlet-mapping>
+    <servlet-name>RateRecipeServlet</servlet-name>
+    <url-pattern>/recipes/rate</url-pattern>
+  </servlet-mapping>
+
+  <servlet>
+    <servlet-name>AddCommentServlet</servlet-name>
+    <servlet-class>com.recipeplatform.servlet.AddCommentServlet</servlet-class>
+  </servlet>
+  <servlet-mapping>
+    <servlet-name>AddCommentServlet</servlet-name>
+    <url-pattern>/recipes/comment</url-pattern>
+  </servlet-mapping>
+
+  <servlet>
+    <servlet-name>DeleteCommentServlet</servlet-name>
+    <servlet-class>com.recipeplatform.servlet.DeleteCommentServlet</servlet-class>
+  </servlet>
+  <servlet-mapping>
+    <servlet-name>DeleteCommentServlet</servlet-name>
+    <url-pattern>/recipes/comment/delete</url-pattern>
   </servlet-mapping>
 
   <servlet>
@@ -95,6 +163,51 @@
   <servlet-mapping>
     <servlet-name>DashboardServlet</servlet-name>
     <url-pattern>/dashboard</url-pattern>
+  </servlet-mapping>
+
+  <servlet>
+    <servlet-name>ProfileServlet</servlet-name>
+    <servlet-class>com.recipeplatform.servlet.ProfileServlet</servlet-class>
+  </servlet>
+  <servlet-mapping>
+    <servlet-name>ProfileServlet</servlet-name>
+    <url-pattern>/profile</url-pattern>
+  </servlet-mapping>
+
+  <servlet>
+    <servlet-name>ImageServlet</servlet-name>
+    <servlet-class>com.recipeplatform.servlet.ImageServlet</servlet-class>
+  </servlet>
+  <servlet-mapping>
+    <servlet-name>ImageServlet</servlet-name>
+    <url-pattern>/uploads/*</url-pattern>
+  </servlet-mapping>
+
+  <servlet>
+    <servlet-name>AdminDashboardServlet</servlet-name>
+    <servlet-class>com.recipeplatform.servlet.AdminDashboardServlet</servlet-class>
+  </servlet>
+  <servlet-mapping>
+    <servlet-name>AdminDashboardServlet</servlet-name>
+    <url-pattern>/admin</url-pattern>
+  </servlet-mapping>
+
+  <servlet>
+    <servlet-name>AdminRecipeActionServlet</servlet-name>
+    <servlet-class>com.recipeplatform.servlet.AdminRecipeActionServlet</servlet-class>
+  </servlet>
+  <servlet-mapping>
+    <servlet-name>AdminRecipeActionServlet</servlet-name>
+    <url-pattern>/admin/recipes/action</url-pattern>
+  </servlet-mapping>
+
+  <servlet>
+    <servlet-name>AdminUsersServlet</servlet-name>
+    <servlet-class>com.recipeplatform.servlet.AdminUsersServlet</servlet-class>
+  </servlet>
+  <servlet-mapping>
+    <servlet-name>AdminUsersServlet</servlet-name>
+    <url-pattern>/admin/users</url-pattern>
   </servlet-mapping>
 
   <welcome-file-list>

@@ -8,20 +8,25 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 import javax.servlet.ServletContextEvent;
 import javax.servlet.ServletContextListener;
 
 /**
  * Runs once when the web application starts: creates the tables from schema.sql
- * and, on an empty database, inserts demo accounts and sample recipes.
+ * and, on an empty database, inserts demo accounts and sample recipes inside a single transaction.
  */
 public class DbInitListener implements ServletContextListener {
 
     @Override
     public void contextInitialized(ServletContextEvent event) {
-        try (Connection c = DBUtil.getConnection()) {
-            createTables(c);
-            seedIfEmpty(c);
+        try {
+            try (Connection c = DBUtil.getConnection()) {
+                createTables(c);
+            }
+            TransactionUtil.run(this::seedIfEmpty);
             System.out.println("Database ready (recipe.db).");
         } catch (SQLException | IOException e) {
             throw new IllegalStateException("Could not initialise the database", e);
@@ -33,26 +38,201 @@ public class DbInitListener implements ServletContextListener {
         // nothing to clean up: connections are closed after every query
     }
 
-    /** Reads schema.sql from the classpath and runs each statement. */
-    private void createTables(Connection c) throws SQLException, IOException {
+    /** Reads schema.sql from the classpath and runs each parsed SQL statement. */
+    public static void createTables(Connection c) throws SQLException, IOException {
         try (InputStream in = DbInitListener.class.getResourceAsStream("/schema.sql")) {
             if (in == null) {
                 throw new IOException("schema.sql was not found in src/main/resources");
             }
             String script = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            List<String> statements = splitSqlStatements(script);
             try (Statement st = c.createStatement()) {
-                for (String statement : script.split(";")) {
-                    if (!statement.isBlank()) {
-                        st.execute(statement);
-                    }
+                for (String statement : statements) {
+                    st.execute(statement);
                 }
             }
         }
     }
 
-    /** Adds demo data only when there are no users yet. */
+    /**
+     * Splits a multi-statement SQL script into individual statements without breaking on
+     * semicolons inside comments, quoted strings, quoted identifiers, or trigger bodies.
+     *
+     * @param script raw SQL script text (may be {@code null})
+     * @return list of non-empty SQL statements ready to execute
+     */
+    public static List<String> splitSqlStatements(String script) {
+        List<String> statements = new ArrayList<>();
+        if (script == null || script.isBlank()) {
+            return statements;
+        }
+
+        StringBuilder current = new StringBuilder();
+        String firstWord = null;
+        String secondWord = null;
+        String thirdWord = null;
+        boolean isTrigger = false;
+        int blockDepth = 0;
+
+        int n = script.length();
+        int i = 0;
+        while (i < n) {
+            char ch = script.charAt(i);
+            char next = (i + 1 < n) ? script.charAt(i + 1) : '\0';
+
+            // Single-line comment: -- ... until newline
+            if (ch == '-' && next == '-') {
+                i += 2;
+                while (i < n && script.charAt(i) != '\n') {
+                    i++;
+                }
+                if (i < n) {
+                    current.append('\n');
+                    i++;
+                }
+                continue;
+            }
+
+            // Block comment: /* ... */
+            if (ch == '/' && next == '*') {
+                i += 2;
+                while (i < n) {
+                    if (script.charAt(i) == '*' && i + 1 < n && script.charAt(i + 1) == '/') {
+                        i += 2;
+                        break;
+                    }
+                    i++;
+                }
+                current.append(' ');
+                continue;
+            }
+
+            // Single-quoted string literal ('...' with '' escapes)
+            if (ch == '\'') {
+                i = readQuoted(script, i, '\'', current);
+                continue;
+            }
+
+            // Double-quoted identifier ("..." with "" escapes)
+            if (ch == '"') {
+                i = readQuoted(script, i, '"', current);
+                continue;
+            }
+
+            // Backtick-quoted identifier (`...` with `` escapes)
+            if (ch == '`') {
+                i = readQuoted(script, i, '`', current);
+                continue;
+            }
+
+            // Bracket-quoted identifier ([...])
+            if (ch == '[') {
+                current.append(ch);
+                i++;
+                while (i < n) {
+                    char c = script.charAt(i);
+                    current.append(c);
+                    i++;
+                    if (c == ']') {
+                        break;
+                    }
+                }
+                continue;
+            }
+
+            // Word token: track CREATE [TEMP|TEMPORARY] TRIGGER and BEGIN/CASE/END depth
+            if (isWordStart(ch)) {
+                int start = i;
+                i++;
+                while (i < n && isWordPart(script.charAt(i))) {
+                    i++;
+                }
+                String word = script.substring(start, i);
+                current.append(word);
+
+                String upper = word.toUpperCase(Locale.ROOT);
+                if (firstWord == null) {
+                    firstWord = upper;
+                } else if (secondWord == null) {
+                    secondWord = upper;
+                    isTrigger = "CREATE".equals(firstWord) && "TRIGGER".equals(secondWord);
+                } else if (thirdWord == null) {
+                    thirdWord = upper;
+                    if (!isTrigger) {
+                        isTrigger = "CREATE".equals(firstWord)
+                                && ("TEMP".equals(secondWord) || "TEMPORARY".equals(secondWord))
+                                && "TRIGGER".equals(thirdWord);
+                    }
+                }
+
+                if (isTrigger) {
+                    if ("BEGIN".equals(upper) || "CASE".equals(upper)) {
+                        blockDepth++;
+                    } else if ("END".equals(upper) && blockDepth > 0) {
+                        blockDepth--;
+                    }
+                }
+                continue;
+            }
+
+            // Statement terminator outside comments, quotes, and trigger bodies
+            if (ch == ';' && blockDepth == 0) {
+                String stmt = current.toString().trim();
+                if (!stmt.isEmpty()) {
+                    statements.add(stmt);
+                }
+                current.setLength(0);
+                firstWord = null;
+                secondWord = null;
+                thirdWord = null;
+                isTrigger = false;
+                i++;
+                continue;
+            }
+
+            current.append(ch);
+            i++;
+        }
+
+        String trailing = current.toString().trim();
+        if (!trailing.isEmpty()) {
+            statements.add(trailing);
+        }
+        return statements;
+    }
+
+    private static int readQuoted(String script, int start, char quote, StringBuilder out) {
+        int n = script.length();
+        out.append(quote);
+        int i = start + 1;
+        while (i < n) {
+            char c = script.charAt(i);
+            out.append(c);
+            i++;
+            if (c == quote) {
+                if (i < n && script.charAt(i) == quote) {
+                    out.append(quote);
+                    i++;
+                } else {
+                    break;
+                }
+            }
+        }
+        return i;
+    }
+
+    private static boolean isWordStart(char ch) {
+        return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch == '_';
+    }
+
+    private static boolean isWordPart(char ch) {
+        return isWordStart(ch) || (ch >= '0' && ch <= '9');
+    }
+
+    /** Adds demo data only when there are no users yet (runs inside a single transaction). */
     private void seedIfEmpty(Connection c) throws SQLException {
-        try (Statement st = c.createStatement(); ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM users")) {
+        try (PreparedStatement ps = c.prepareStatement("SELECT COUNT(*) FROM users");
+             ResultSet rs = ps.executeQuery()) {
             if (rs.next() && rs.getInt(1) > 0) {
                 return;
             }
@@ -92,8 +272,11 @@ public class DbInitListener implements ServletContextListener {
         insertRating(c, paneer, user2, 5);
         insertRating(c, paneer, admin, 5);
 
-        try (Statement st = c.createStatement()) {
-            st.execute("INSERT OR IGNORE INTO settings (setting_key, setting_value) VALUES ('allow_registrations', 'true')");
+        String settingsSql = "INSERT OR IGNORE INTO settings (setting_key, setting_value) VALUES (?, ?)";
+        try (PreparedStatement ps = c.prepareStatement(settingsSql)) {
+            ps.setString(1, "allow_registrations");
+            ps.setString(2, "true");
+            ps.executeUpdate();
         }
         System.out.println("Demo data added: admin@recipe.com, user1@recipe.com, user2@recipe.com (password123)");
     }

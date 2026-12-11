@@ -7,6 +7,8 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.List;
 
 /** JDBC implementation of UserDao. All queries use PreparedStatement to prevent SQL injection. */
 public class UserDaoImpl implements UserDao {
@@ -37,9 +39,16 @@ public class UserDaoImpl implements UserDao {
 
     @Override
     public int create(String name, String email, String passwordHash, String role) throws SQLException {
+        try (Connection c = DBUtil.getConnection()) {
+            return create(c, name, email, passwordHash, role);
+        }
+    }
+
+    @Override
+    public int create(Connection connection, String name, String email, String passwordHash, String role)
+            throws SQLException {
         String sql = "INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, ?)";
-        try (Connection c = DBUtil.getConnection();
-             PreparedStatement ps = c.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+        try (PreparedStatement ps = connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, name);
             ps.setString(2, email);
             ps.setString(3, passwordHash);
@@ -52,12 +61,60 @@ public class UserDaoImpl implements UserDao {
     }
 
     @Override
+    public int updateName(int userId, String name) throws SQLException {
+        try (Connection c = DBUtil.getConnection()) {
+            return updateName(c, userId, name);
+        }
+    }
+
+    @Override
+    public int updateName(Connection connection, int userId, String name) throws SQLException {
+        String sql = "UPDATE users SET name = ? WHERE id = ?";
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setString(1, name);
+            ps.setInt(2, userId);
+            return ps.executeUpdate();
+        }
+    }
+
+    @Override
+    public void updatePasswordHash(int userId, String passwordHash) throws SQLException {
+        try (Connection c = DBUtil.getConnection()) {
+            updatePasswordHash(c, userId, passwordHash);
+        }
+    }
+
+    @Override
+    public int updatePasswordHash(Connection connection, int userId, String passwordHash) throws SQLException {
+        String sql = "UPDATE users SET password_hash = ? WHERE id = ?";
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setString(1, passwordHash);
+            ps.setInt(2, userId);
+            return ps.executeUpdate();
+        }
+    }
+
+    @Override
     public int count() throws SQLException {
         try (Connection c = DBUtil.getConnection();
              Statement st = c.createStatement();
              ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM users")) {
             return rs.next() ? rs.getInt(1) : 0;
         }
+    }
+
+    @Override
+    public List<User> findAll() throws SQLException {
+        String sql = "SELECT " + COLUMNS + " FROM users ORDER BY id ASC";
+        List<User> users = new ArrayList<>();
+        try (Connection c = DBUtil.getConnection();
+             Statement st = c.createStatement();
+             ResultSet rs = st.executeQuery(sql)) {
+            while (rs.next()) {
+                users.add(map(rs));
+            }
+        }
+        return users;
     }
 
     /** Converts the current row of a result set into a User object. */
